@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">Multi Business Cloner</string>
+    <string name="device_admin_label">Business Work Profile Manager</string>
+    <string name="device_admin_description">Manages an isolated Android Work Profile with your consent so separate business apps stay cleanly separated from personal data.</string>
+    <string name="provisioning_activity_label">Work Profile Setup Compliance</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_apps">Apps</string>
+    <string name="nav_accounts">Accounts</string>
+    <string name="nav_profiles">Profiles</string>
+    <string name="nav_settings">Settings</string>
+    <string name="action_back">Navigate back</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_add_account">Add Account</string>
+    <string name="action_clear_search">Clear search</string>
+    <string name="cd_hero_banner">Layered workspace isolation artwork</string>
+    <string name="cd_secure_folder_banner">Protected folder illustration on smartphone</string>
+    <string name="honest_notice_short">Uses official Android Work Profile &amp; Samsung Secure Folder isolation. No fake cloning or APK modification.</string>
+    <string name="empty_accounts_title">No business accounts tracked yet</string>
+    <string name="empty_accounts_body">Track your independent WhatsApp Business, messaging, or work accounts here alongside the Android profile where each lives. No passwords or messages are ever stored.</string>
+    <string name="empty_apps_title">No matching applications found</string>
+    <string name="empty_apps_body">Try clearing your search or switching compatibility filters. Only package-visible launchable apps are queried.</string>
+    <string name="notif_channel_name">Workspace Reminders</string>
+    <string name="notif_channel_desc">Optional local reminders about Work Profile status and account setup steps.</string>
+    <string name="notif_listener_label">Multi Business Cloner Alerts</string>
+</resources>

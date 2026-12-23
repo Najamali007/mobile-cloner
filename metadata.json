@@ -1,0 +1,6 @@
+{
+  "name": "Multi Business Cloner",
+  "description": "Manage multiple independent business accounts safely on Android using Work Profile provisioning, Samsung Secure Folder guidance, and app compatibility checks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
