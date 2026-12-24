@@ -69,10 +69,68 @@ object SamsungEnvironmentDetector {
     }
 
     fun openSecureFolderApp(context: Context): Boolean {
+        val pm = context.packageManager
+
+        // 1. Standard launcher intent
+        try {
+            val direct = pm.getLaunchIntentForPackage(PKG_SECURE_FOLDER)
+            if (direct != null) {
+                direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(direct)
+                return true
+            }
+        } catch (_: Exception) {
+            // Try fallback queries below
+        }
+
+        // 2. Query any exported activity inside Secure Folder (One UI can hide the launcher icon)
+        try {
+            val queryIntent = Intent(Intent.ACTION_MAIN).apply {
+                setPackage(PKG_SECURE_FOLDER)
+            }
+            val activities = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(queryIntent, PackageManager.ResolveInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(queryIntent, 0)
+            }
+            val target = activities.firstOrNull { it.activityInfo?.exported == true }
+            if (target != null) {
+                val intent = Intent(Intent.ACTION_MAIN).apply {
+                    setClassName(target.activityInfo.packageName, target.activityInfo.name)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return true
+            }
+        } catch (_: Exception) {
+            // Try LauncherApps fallback below
+        }
+
+        // 3. Check LauncherApps across visible OS profiles (e.g. Knox user handle)
+        try {
+            val launcherApps = context.getSystemService(android.content.pm.LauncherApps::class.java)
+            val userManager = context.getSystemService(android.os.UserManager::class.java)
+            val profiles = userManager?.userProfiles.orEmpty()
+            for (handle in profiles) {
+                val found = launcherApps?.getActivityList(PKG_SECURE_FOLDER, handle)?.firstOrNull()
+                if (found != null) {
+                    launcherApps.startMainActivity(found.componentName, handle, null, null)
+                    return true
+                }
+            }
+        } catch (_: Exception) {
+            // Secure Folder is hidden, locked, or not yet initialized
+        }
+
+        return false
+    }
+
+    fun openDeviceSettings(context: Context): Boolean {
         return try {
-            val intent = context.packageManager.getLaunchIntentForPackage(PKG_SECURE_FOLDER)
-                ?: return false
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val intent = Intent(Settings.ACTION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             context.startActivity(intent)
             true
         } catch (_: Exception) {
@@ -88,15 +146,7 @@ object SamsungEnvironmentDetector {
             context.startActivity(intent)
             true
         } catch (_: Exception) {
-            try {
-                val fallback = Intent(Settings.ACTION_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(fallback)
-                true
-            } catch (_: Exception) {
-                false
-            }
+            openDeviceSettings(context)
         }
     }
 

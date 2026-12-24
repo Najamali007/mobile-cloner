@@ -38,7 +38,19 @@ object ShortcutHelper {
         val badgeColor = SlotBadgeColor.fromName(account.badgeColor)
         val composedBitmap = buildBadgedBitmap(appIconDrawable, account.label, badgeColor.argb)
 
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
+        val directIntent = if (account.isolationMethod == "PERSONAL_PROFILE") {
+            try {
+                context.packageManager.getLaunchIntentForPackage(account.packageName)?.apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+
+        val launchIntent = directIntent ?: Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
             putExtra(EXTRA_SLOT_ID, account.id)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

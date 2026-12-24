@@ -123,18 +123,48 @@ class WorkProfileManager(private val context: Context) {
         }
     }
 
+    fun getSecondaryProfiles(): List<UserHandle> {
+        val result = linkedSetOf<UserHandle>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                result.addAll(crossProfileApps?.targetUserProfiles.orEmpty())
+            } catch (_: Exception) {
+                // Ignore restricted query
+            }
+        }
+        try {
+            val myHandle = android.os.Process.myUserHandle()
+            val all = userManager?.userProfiles.orEmpty()
+            for (handle in all) {
+                if (handle != myHandle) result.add(handle)
+            }
+        } catch (_: Exception) {
+            // Ignore restricted query
+        }
+        return result.toList()
+    }
+
+    fun isAppInstalledInWorkProfile(packageName: String): Boolean {
+        for (handle in getSecondaryProfiles()) {
+            val found = try {
+                launcherApps?.getActivityList(packageName, handle)?.isNotEmpty() == true
+            } catch (_: Exception) {
+                false
+            }
+            if (found) return true
+        }
+        return false
+    }
+
     /**
      * Attempts to launch a specific app inside a target Work Profile via LauncherApps or open
      * this app's Work Profile counterpart via CrossProfileApps.
      */
     fun launchAppInWorkProfile(packageName: String): Result<String> {
+        val targetProfiles = getSecondaryProfiles()
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && packageName == context.packageName) {
-            val targets = try {
-                crossProfileApps?.targetUserProfiles.orEmpty()
-            } catch (_: Exception) {
-                emptyList()
-            }
-            val target = targets.firstOrNull()
+            val target = targetProfiles.firstOrNull()
             if (target != null) {
                 return try {
                     val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
@@ -149,16 +179,6 @@ class WorkProfileManager(private val context: Context) {
                     Result.failure(e)
                 }
             }
-        }
-
-        val targetProfiles = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                crossProfileApps?.targetUserProfiles.orEmpty()
-            } catch (_: Exception) {
-                emptyList()
-            }
-        } else {
-            emptyList()
         }
 
         for (userHandle in targetProfiles) {
@@ -178,11 +198,12 @@ class WorkProfileManager(private val context: Context) {
             }
         }
 
-        return Result.failure(
-            IllegalStateException(
-                "No Work Profile copy of this package was exposed to the current profile. Install it inside the Work Profile Play Store or open it from the Work tab in your app drawer."
-            )
-        )
+        val reason = if (targetProfiles.isEmpty()) {
+            "No Work Profile is active on this device yet. Set up Work Profile first, or open your main app copy."
+        } else {
+            "This app is not installed inside your Work Profile yet. Open the Work tab Play Store to install it there, or open your main app copy."
+        }
+        return Result.failure(IllegalStateException(reason))
     }
 
     /**

@@ -75,6 +75,8 @@ import com.example.ui.theme.TextTertiary
 fun AddCloneSlotDialog(
     installedApps: List<InstalledAppInfo>,
     existingSlot: BusinessAccountEntity?,
+    workProfileReady: Boolean = false,
+    secureFolderReady: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (
         id: Long?,
@@ -112,11 +114,15 @@ fun AddCloneSlotDialog(
     var badgeColor by remember(existingSlot) {
         mutableStateOf(SlotBadgeColor.fromName(existingSlot?.badgeColor))
     }
-    var space by remember(existingSlot) {
+    var space by remember(existingSlot, workProfileReady, secureFolderReady) {
         mutableStateOf(
             existingSlot?.isolationMethod?.let { m ->
                 IsolationMethod.entries.firstOrNull { it.name == m }
-            } ?: IsolationMethod.WORK_PROFILE
+            } ?: when {
+                workProfileReady -> IsolationMethod.WORK_PROFILE
+                secureFolderReady -> IsolationMethod.SAMSUNG_SECURE_FOLDER
+                else -> IsolationMethod.PERSONAL_PROFILE
+            }
         )
     }
     var pinToHome by remember(existingSlot) {
@@ -433,14 +439,22 @@ fun AddCloneSlotDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         listOf(
+                            IsolationMethod.PERSONAL_PROFILE,
                             IsolationMethod.WORK_PROFILE,
-                            IsolationMethod.SAMSUNG_SECURE_FOLDER,
-                            IsolationMethod.PERSONAL_PROFILE
+                            IsolationMethod.SAMSUNG_SECURE_FOLDER
                         ).forEach { m ->
+                            val chipLabel = when (m) {
+                                IsolationMethod.PERSONAL_PROFILE -> "Main App (Ready)"
+                                IsolationMethod.WORK_PROFILE ->
+                                    if (workProfileReady) "Work (Ready)" else "Work (Setup)"
+                                IsolationMethod.SAMSUNG_SECURE_FOLDER ->
+                                    if (secureFolderReady) "Secure (Ready)" else "Secure (Setup)"
+                                else -> m.shortLabel
+                            }
                             FilterChip(
                                 selected = space == m,
                                 onClick = { space = m },
-                                label = { Text(m.shortLabel) },
+                                label = { Text(chipLabel) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = ElectricBlueSoft,
                                     selectedLabelColor = NavyDeep
@@ -448,6 +462,19 @@ fun AddCloneSlotDialog(
                             )
                         }
                     }
+                    Text(
+                        text = when (space) {
+                            IsolationMethod.PERSONAL_PROFILE ->
+                                "Opens your installed app directly. Best for instant launch and home-screen shortcut."
+                            IsolationMethod.WORK_PROFILE ->
+                                "Opens a separate copy only if that app is installed inside Android Work Profile."
+                            IsolationMethod.SAMSUNG_SECURE_FOLDER ->
+                                "Opens Samsung Secure Folder if enabled. Android blocks direct launch into apps inside it."
+                            else -> ""
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
 
                     // Pin custom icon shortcut to Home Screen
                     Row(

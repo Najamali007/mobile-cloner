@@ -42,6 +42,16 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class SlotLaunchIssue(
+    val account: BusinessAccountEntity,
+    val title: String,
+    val message: String,
+    val isWorkProfile: Boolean,
+    val isSecureFolder: Boolean,
+    val canOpenMainCopy: Boolean
+)
 
 enum class AppListFilter(val label: String) {
     ALL("All"),
@@ -196,6 +206,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _prefillPackage = MutableStateFlow<Pair<String, String>?>(null)
     val prefillPackage: StateFlow<Pair<String, String>?> = _prefillPackage.asStateFlow()
+
+    private val _slotLaunchIssue = MutableStateFlow<SlotLaunchIssue?>(null)
+    val slotLaunchIssue: StateFlow<SlotLaunchIssue?> = _slotLaunchIssue.asStateFlow()
 
     init {
         refreshAll()
@@ -441,18 +454,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun dismissSlotLaunchIssue() {
+        _slotLaunchIssue.value = null
+    }
+
     fun openSlot(account: BusinessAccountEntity) {
+        val ctx = getApplication<Application>()
         val method = IsolationMethod.entries.firstOrNull { it.name == account.isolationMethod }
+        val mainAvailable = try {
+            ctx.packageManager.getLaunchIntentForPackage(account.packageName) != null
+        } catch (_: Exception) {
+            false
+        }
         when (method) {
-            IsolationMethod.WORK_PROFILE -> launchAppInWorkProfile(account.packageName)
-            IsolationMethod.SAMSUNG_SECURE_FOLDER -> openSamsungSecureFolder()
-            else -> launchInstalledApp(account.packageName, account.appName)
+            IsolationMethod.WORK_PROFILE -> {
+                val result = workProfileManager.launchAppInWorkProfile(account.packageName)
+                result.fold(
+                    onSuccess = { emitMessage(it) },
+                    onFailure = { err ->
+                        _slotLaunchIssue.value = SlotLaunchIssue(
+                            account = account,
+                            title = "Work Profile Copy Not Ready",
+                            message = err.message
+                                ?: "This app is not installed inside your Work Profile yet.",
+                            isWorkProfile = true,
+                            isSecureFolder = false,
+                            canOpenMainCopy = mainAvailable
+                        )
+                    }
+                )
+            }
+            IsolationMethod.SAMSUNG_SECURE_FOLDER -> {
+                if (!SamsungEnvironmentDetector.openSecureFolderApp(ctx)) {
+                    _slotLaunchIssue.value = SlotLaunchIssue(
+                        account = account,
+                        title = "Secure Folder Not Launchable",
+                        message = "One UI blocked or hid the Secure Folder launcher icon (it may be locked or not enabled yet). Open phone Settings and search \"Secure Folder\" — do NOT use Auto Blocker. Android also prevents apps from opening inside Secure Folder directly.",
+                        isWorkProfile = false,
+                        isSecureFolder = true,
+                        canOpenMainCopy = mainAvailable
+                    )
+                }
+            }
+            else -> {
+                launchInstalledApp(account.packageName, account.appName)
+            }
         }
     }
 
     fun openSlotById(slotId: Long) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val found = database.businessAccountDao().getAccountById(slotId) ?: return@launch
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                database.businessAccountDao().getAccountById(slotId)
+            } ?: return@launch
             openSlot(found)
         }
     }
@@ -554,8 +608,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openSamsungSecureFolder() {
         val ctx = getApplication<Application>()
         if (!SamsungEnvironmentDetector.openSecureFolderApp(ctx)) {
-            emitMessage("Secure Folder app is not directly launchable. Opening Security Settings guide.")
-            SamsungEnvironmentDetector.openSecurityAndPrivacySettings(ctx)
+            emitMessage("Secure Folder is hidden or not set up. Search \"Secure Folder\" in phone Settings (not Auto Blocker).")
+        }
+    }
+
+    fun openDeviceSettings() {
+        if (!SamsungEnvironmentDetector.openDeviceSettings(getApplication())) {
+            emitMessage("Unable to open device Settings.")
         }
     }
 

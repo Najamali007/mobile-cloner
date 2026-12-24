@@ -153,6 +153,7 @@ fun MultiBusinessClonerApp(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val showAccountDialog by viewModel.showAddAccountDialog.collectAsStateWithLifecycle()
     val editingAccount by viewModel.editingAccount.collectAsStateWithLifecycle()
+    val slotLaunchIssue by viewModel.slotLaunchIssue.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -340,7 +341,7 @@ fun MultiBusinessClonerApp(
                                 uiState = uiState,
                                 onBack = { navController.popBackStack() },
                                 onOpenSecureFolder = viewModel::openSamsungSecureFolder,
-                                onOpenSecuritySettings = viewModel::openSecuritySettings
+                                onOpenSecuritySettings = viewModel::openDeviceSettings
                             )
                         }
 
@@ -369,11 +370,68 @@ fun MultiBusinessClonerApp(
     }
 
     if (showAccountDialog) {
+        val workReady = uiState.profileStatus?.isAppProfileOwner == true ||
+            uiState.profileStatus?.crossProfileTargetAvailable == true
+        val secureReady = uiState.samsungInfo?.canOpenSecureFolderLauncher == true
         AddCloneSlotDialog(
             installedApps = uiState.installedApps,
             existingSlot = editingAccount,
+            workProfileReady = workReady,
+            secureFolderReady = secureReady,
             onDismiss = viewModel::dismissAccountDialog,
             onSave = viewModel::saveSlot
+        )
+    }
+
+    slotLaunchIssue?.let { issue ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = viewModel::dismissSlotLaunchIssue,
+            title = { Text(issue.title) },
+            text = { Text(issue.message) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        viewModel.dismissSlotLaunchIssue()
+                        if (issue.isWorkProfile) {
+                            navController.navigate(AppRoute.PROFILES)
+                        } else if (issue.isSecureFolder) {
+                            viewModel.openDeviceSettings()
+                        }
+                    },
+                    modifier = Modifier.testTag("slot_issue_primary_action")
+                ) {
+                    Text(
+                        when {
+                            issue.isWorkProfile -> "Setup Work Profile"
+                            issue.isSecureFolder -> "Open Settings"
+                            else -> "OK"
+                        }
+                    )
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (issue.canOpenMainCopy) {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                viewModel.dismissSlotLaunchIssue()
+                                viewModel.launchInstalledApp(
+                                    issue.account.packageName,
+                                    issue.account.appName
+                                )
+                            },
+                            modifier = Modifier.testTag("slot_issue_open_main")
+                        ) {
+                            Text("Open Main App")
+                        }
+                    }
+                    androidx.compose.material3.TextButton(
+                        onClick = viewModel::dismissSlotLaunchIssue
+                    ) {
+                        Text("Close")
+                    }
+                }
+            }
         )
     }
 }
