@@ -12,6 +12,8 @@ import com.example.data.local.BusinessAccountEntity
 import com.example.data.notifications.NotificationHelper
 import com.example.data.repository.AccountRepository
 import com.example.data.repository.AppCatalogRepository
+import com.example.data.shortcuts.ShortcutHelper
+import com.example.data.storage.SlotFolderManager
 import com.example.data.storage.StorageInfoProvider
 import com.example.domain.compatibility.AppCompatibilityChecker
 import com.example.domain.model.AccountStatus
@@ -21,6 +23,9 @@ import com.example.domain.model.InstalledAppInfo
 import com.example.domain.model.IsolationMethod
 import com.example.domain.model.ProfileStatusInfo
 import com.example.domain.model.SamsungEnvironmentInfo
+import com.example.domain.model.SlotBadgeColor
+import com.example.domain.model.SlotBadgeIcon
+import com.example.domain.model.SlotNameValidator
 import com.example.domain.model.StorageSnapshot
 import com.example.enterprise.WorkProfileManager
 import com.example.notifications.BusinessNotificationListenerService
@@ -82,6 +87,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val preferencesRepository = AppPreferencesRepository(application)
     private val appCatalogRepository = AppCatalogRepository(application)
     private val storageInfoProvider = StorageInfoProvider(application)
+    private val slotFolderManager = SlotFolderManager(application)
     val workProfileManager = WorkProfileManager(application)
 
     private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
@@ -359,18 +365,112 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun saveSlot(
+        id: Long?,
+        rawLabel: String,
+        appName: String,
+        packageName: String,
+        isolationMethod: IsolationMethod,
+        badgeIcon: SlotBadgeIcon,
+        badgeColor: SlotBadgeColor,
+        pinToHome: Boolean
+    ) {
+        val cleanLabel = SlotNameValidator.sanitize(rawLabel)
+        if (!SlotNameValidator.isValid(cleanLabel) || appName.isBlank()) {
+            emitMessage("Enter 1 to 5 letters or numbers.")
+            return
+        }
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val savedEntity = if (id != null && id > 0L) {
+                val existing = _editingAccount.value
+                val updated = BusinessAccountEntity(
+                    id = id,
+                    label = cleanLabel,
+                    appName = appName,
+                    packageName = packageName,
+                    isolationMethod = isolationMethod.name,
+                    status = existing?.status ?: AccountStatus.ACTIVE.name,
+                    businessRole = existing?.businessRole.orEmpty(),
+                    notes = existing?.notes.orEmpty(),
+                    badgeIcon = badgeIcon.name,
+                    badgeColor = badgeColor.name,
+                    slotFolderPath = existing?.slotFolderPath.orEmpty(),
+                    createdAt = existing?.createdAt ?: now,
+                    updatedAt = now
+                )
+                val folderPath = slotFolderManager.ensureSlotFolder(updated)
+                val finalEntity = updated.copy(slotFolderPath = folderPath)
+                accountRepository.updateAccount(finalEntity)
+                emitMessage("Updated \"$cleanLabel\".")
+                finalEntity
+            } else {
+                val draft = BusinessAccountEntity(
+                    label = cleanLabel,
+                    appName = appName,
+                    packageName = packageName,
+                    isolationMethod = isolationMethod.name,
+                    status = AccountStatus.ACTIVE.name,
+                    badgeIcon = badgeIcon.name,
+                    badgeColor = badgeColor.name,
+                    createdAt = now,
+                    updatedAt = now
+                )
+                val newId = accountRepository.addAccount(draft)
+                val withId = draft.copy(id = newId)
+                val folderPath = slotFolderManager.ensureSlotFolder(withId)
+                val finalEntity = withId.copy(slotFolderPath = folderPath)
+                accountRepository.updateAccount(finalEntity)
+                emitMessage("Saved \"$cleanLabel\".")
+                finalEntity
+            }
+            if (pinToHome) {
+                pinShortcut(savedEntity)
+            }
+            dismissAccountDialog()
+            refreshStorage()
+        }
+    }
+
+    fun pinShortcut(account: BusinessAccountEntity) {
+        val drawable = _installedApps.value.firstOrNull { it.packageName == account.packageName }?.icon
+        val result = ShortcutHelper.pinSlotShortcut(getApplication(), account, drawable)
+        result.fold(
+            onSuccess = { emitMessage(it) },
+            onFailure = { emitMessage(it.message ?: "Could not pin shortcut on this launcher.") }
+        )
+    }
+
+    fun openSlot(account: BusinessAccountEntity) {
+        val method = IsolationMethod.entries.firstOrNull { it.name == account.isolationMethod }
+        when (method) {
+            IsolationMethod.WORK_PROFILE -> launchAppInWorkProfile(account.packageName)
+            IsolationMethod.SAMSUNG_SECURE_FOLDER -> openSamsungSecureFolder()
+            else -> launchInstalledApp(account.packageName, account.appName)
+        }
+    }
+
+    fun openSlotById(slotId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val found = database.businessAccountDao().getAccountById(slotId) ?: return@launch
+            openSlot(found)
+        }
+    }
+
     fun deleteAccount(account: BusinessAccountEntity) {
         viewModelScope.launch {
+            slotFolderManager.deleteSlotFolder(account.slotFolderPath)
             accountRepository.deleteAccount(account)
-            emitMessage("Removed \"${account.label}\" from tracker.")
+            emitMessage("Removed \"${account.label}\".")
             refreshStorage()
         }
     }
 
     fun clearAllAccounts() {
         viewModelScope.launch {
+            slotFolderManager.clearAllSlotFolders()
             accountRepository.clearAllAccounts()
-            emitMessage("All tracked account metadata cleared.")
+            emitMessage("All slots cleared.")
             refreshStorage()
         }
     }

@@ -7,7 +7,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import com.example.data.notifications.NotificationHelper
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -22,14 +21,10 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.BusinessCenter
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.BusinessCenter
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -49,7 +44,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -65,21 +59,14 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.notifications.NotificationHelper
+import com.example.data.shortcuts.ShortcutHelper
 import com.example.domain.model.AppRoute
-import com.example.domain.model.InstalledAppInfo
-import com.example.ui.components.AccountEditorDialog
-import com.example.ui.components.AppIsolationSheet
-import com.example.ui.screens.AccountManagerScreen
-import com.example.ui.screens.CompatibilityCheckerScreen
-import com.example.ui.screens.DashboardScreen
-import com.example.ui.screens.MoreToolsScreen
+import com.example.ui.components.AddCloneSlotDialog
 import com.example.ui.screens.NotificationSettingsScreen
 import com.example.ui.screens.NotificationsInboxScreen
-import com.example.ui.screens.PrivacySecurityScreen
-import com.example.ui.screens.ProfileStatusScreen
-import com.example.ui.screens.QuickSelectAppsScreen
 import com.example.ui.screens.SamsungGuideScreen
-import com.example.ui.screens.StorageInfoScreen
+import com.example.ui.screens.SimpleClonesHomeScreen
 import com.example.ui.screens.WorkProfileScreen
 import com.example.ui.state.MainViewModel
 import com.example.ui.theme.ElectricBlue
@@ -91,6 +78,7 @@ import com.example.ui.theme.TextSecondary
 
 class MainActivity : ComponentActivity() {
     private val pendingRouteState = mutableStateOf<String?>(null)
+    private val pendingSlotIdState = mutableStateOf<Long?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -99,12 +87,14 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(Color.WHITE, Color.WHITE)
         )
-        pendingRouteState.value = intent?.getStringExtra("open_route")
+        handleIncomingIntent(intent)
         setContent {
             MultiBusinessClonerTheme {
                 MultiBusinessClonerApp(
                     openRouteOnLaunch = pendingRouteState.value,
-                    onRouteConsumed = { pendingRouteState.value = null }
+                    openSlotIdOnLaunch = pendingSlotIdState.value,
+                    onRouteConsumed = { pendingRouteState.value = null },
+                    onSlotConsumed = { pendingSlotIdState.value = null }
                 )
             }
         }
@@ -113,8 +103,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra("open_route")?.let { route ->
-            pendingRouteState.value = route
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        intent.getStringExtra("open_route")?.let { pendingRouteState.value = it }
+        val slotId = intent.getLongExtra(ShortcutHelper.EXTRA_SLOT_ID, -1L)
+        if (slotId > 0L) {
+            pendingSlotIdState.value = slotId
         }
     }
 }
@@ -129,18 +126,11 @@ private data class NavDestination(
 
 private val topLevelDestinations = listOf(
     NavDestination(
-        route = AppRoute.INSTALLED_APPS,
-        label = "Apps",
-        selectedIcon = Icons.Rounded.Apps,
-        unselectedIcon = Icons.Outlined.Apps,
-        testTag = "nav_apps"
-    ),
-    NavDestination(
         route = AppRoute.ACCOUNTS,
-        label = "Accounts",
-        selectedIcon = Icons.Rounded.BusinessCenter,
-        unselectedIcon = Icons.Outlined.BusinessCenter,
-        testTag = "nav_accounts"
+        label = "Clones",
+        selectedIcon = Icons.Rounded.Widgets,
+        unselectedIcon = Icons.Outlined.Widgets,
+        testTag = "nav_clones"
     ),
     NavDestination(
         route = AppRoute.NOTIFICATIONS_INBOX,
@@ -148,35 +138,27 @@ private val topLevelDestinations = listOf(
         selectedIcon = Icons.Rounded.Notifications,
         unselectedIcon = Icons.Outlined.Notifications,
         testTag = "nav_alerts"
-    ),
-    NavDestination(
-        route = AppRoute.SETTINGS,
-        label = "Tools",
-        selectedIcon = Icons.Rounded.Tune,
-        unselectedIcon = Icons.Outlined.Tune,
-        testTag = "nav_settings"
     )
 )
 
 @Composable
 fun MultiBusinessClonerApp(
     openRouteOnLaunch: String? = null,
+    openSlotIdOnLaunch: Long? = null,
     onRouteConsumed: () -> Unit = {},
+    onSlotConsumed: () -> Unit = {},
     viewModel: MainViewModel = viewModel()
 ) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val showAccountDialog by viewModel.showAddAccountDialog.collectAsStateWithLifecycle()
     val editingAccount by viewModel.editingAccount.collectAsStateWithLifecycle()
-    val prefillPackage by viewModel.prefillPackage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    var selectedAppForSheet by remember { mutableStateOf<InstalledAppInfo?>(null) }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: AppRoute.INSTALLED_APPS
+    val currentRoute = backStackEntry?.destination?.route ?: AppRoute.ACCOUNTS
     val showTopLevelNav = topLevelDestinations.any { it.route == currentRoute }
 
-    // Refresh Notification Access & permissions instantly whenever returning from Android Settings
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -192,6 +174,13 @@ fun MultiBusinessClonerApp(
         if (openRouteOnLaunch == AppRoute.NOTIFICATIONS_INBOX) {
             navController.navigateTopLevel(AppRoute.NOTIFICATIONS_INBOX)
             onRouteConsumed()
+        }
+    }
+
+    LaunchedEffect(openSlotIdOnLaunch) {
+        if (openSlotIdOnLaunch != null && openSlotIdOnLaunch > 0L) {
+            viewModel.openSlotById(openSlotIdOnLaunch)
+            onSlotConsumed()
         }
     }
 
@@ -290,38 +279,29 @@ fun MultiBusinessClonerApp(
                 Box(modifier = Modifier.weight(1f)) {
                     NavHost(
                         navController = navController,
-                        startDestination = AppRoute.INSTALLED_APPS,
-                        enterTransition = { fadeIn(tween(120)) },
-                        exitTransition = { fadeOut(tween(90)) },
+                        startDestination = AppRoute.ACCOUNTS,
+                        enterTransition = { fadeIn(tween(110)) },
+                        exitTransition = { fadeOut(tween(80)) },
                         popEnterTransition = { EnterTransition.None },
                         popExitTransition = { ExitTransition.None }
                     ) {
-                        composable(AppRoute.INSTALLED_APPS) {
-                            QuickSelectAppsScreen(
-                                uiState = uiState,
-                                onSearchChange = viewModel::updateAppSearch,
-                                onFilterChange = viewModel::updateAppFilter,
-                                onRefresh = { viewModel.refreshInstalledApps() },
-                                onSelectApp = { app -> selectedAppForSheet = app },
-                                onOpenWorkProfile = { navController.navigate(AppRoute.PROFILES) }
-                            )
-                        }
-
                         composable(AppRoute.ACCOUNTS) {
-                            AccountManagerScreen(
+                            SimpleClonesHomeScreen(
                                 uiState = uiState,
-                                onAddAccount = { viewModel.openAddAccountDialog() },
-                                onEditAccount = viewModel::openEditAccountDialog,
-                                onDeleteAccount = viewModel::deleteAccount,
-                                onLaunchApp = viewModel::launchInstalledApp,
-                                onLaunchInWorkProfile = viewModel::launchAppInWorkProfile,
+                                onAddSlot = { viewModel.openAddAccountDialog() },
+                                onOpenSlot = viewModel::openSlot,
+                                onEditSlot = viewModel::openEditAccountDialog,
+                                onPinShortcut = viewModel::pinShortcut,
+                                onDeleteSlot = viewModel::deleteAccount,
+                                onSetupWorkProfile = { navController.navigate(AppRoute.PROFILES) },
                                 onOpenSecureFolder = {
                                     if (uiState.samsungInfo?.canOpenSecureFolderLauncher == true) {
                                         viewModel.openSamsungSecureFolder()
                                     } else {
                                         navController.navigate(AppRoute.SAMSUNG_GUIDE)
                                     }
-                                }
+                                },
+                                onRefresh = viewModel::refreshAll
                             )
                         }
 
@@ -340,70 +320,18 @@ fun MultiBusinessClonerApp(
                             )
                         }
 
-                        composable(AppRoute.SETTINGS) {
-                            MoreToolsScreen(
-                                uiState = uiState,
-                                onOpenDashboard = { navController.navigate(AppRoute.DASHBOARD) },
-                                onOpenWorkProfile = { navController.navigate(AppRoute.PROFILES) },
-                                onOpenCompatibility = { navController.navigate(AppRoute.COMPATIBILITY_CHECKER) },
-                                onOpenSamsungGuide = { navController.navigate(AppRoute.SAMSUNG_GUIDE) },
-                                onOpenProfileStatus = {
-                                    viewModel.refreshSystemInfo()
-                                    navController.navigate(AppRoute.PROFILE_STATUS)
-                                },
-                                onOpenNotifications = { navController.navigate(AppRoute.NOTIFICATION_SETTINGS) },
-                                onOpenStorage = {
-                                    viewModel.refreshStorage()
-                                    navController.navigate(AppRoute.STORAGE_INFO)
-                                },
-                                onOpenPrivacy = { navController.navigate(AppRoute.PRIVACY_SECURITY) }
-                            )
-                        }
-
-                        composable(AppRoute.DASHBOARD) {
-                            DashboardScreen(
-                                uiState = uiState,
-                                onRefresh = viewModel::refreshAll,
-                                onAddAccount = { viewModel.openAddAccountDialog() },
-                                onOpenApps = { navController.navigateTopLevel(AppRoute.INSTALLED_APPS) },
-                                onOpenAccounts = { navController.navigateTopLevel(AppRoute.ACCOUNTS) },
-                                onOpenWorkProfile = { navController.navigate(AppRoute.PROFILES) },
-                                onOpenSamsungGuide = { navController.navigate(AppRoute.SAMSUNG_GUIDE) },
-                                onOpenCompatibility = { navController.navigate(AppRoute.COMPATIBILITY_CHECKER) },
-                                onOpenStorage = {
-                                    viewModel.refreshStorage()
-                                    navController.navigate(AppRoute.STORAGE_INFO)
-                                },
-                                onOpenProfileStatus = {
-                                    viewModel.refreshSystemInfo()
-                                    navController.navigate(AppRoute.PROFILE_STATUS)
-                                }
-                            )
-                        }
-
                         composable(AppRoute.PROFILES) {
                             WorkProfileScreen(
                                 uiState = uiState,
                                 buildProvisioningIntent = viewModel::buildProvisioningIntent,
                                 onRefreshStatus = viewModel::refreshSystemInfo,
-                                onOpenProfileStatus = { navController.navigate(AppRoute.PROFILE_STATUS) },
+                                onOpenProfileStatus = viewModel::refreshSystemInfo,
                                 onOpenSamsungGuide = { navController.navigate(AppRoute.SAMSUNG_GUIDE) },
                                 onLaunchInWorkProfile = viewModel::launchAppInWorkProfile,
                                 onRemoveManagedProfile = viewModel::removeManagedProfile,
                                 onOpenAccountsSettings = viewModel::openWorkProfileSettings,
-                                onShowMessage = viewModel::emitMessage
-                            )
-                        }
-
-                        composable(AppRoute.COMPATIBILITY_CHECKER) {
-                            CompatibilityCheckerScreen(
-                                uiState = uiState,
-                                onBack = { navController.popBackStack() },
-                                onQueryChange = viewModel::updateCheckerQuery,
-                                onCheckPackage = viewModel::checkCompatibility,
-                                onTrackFromReport = { name, pkg ->
-                                    viewModel.openAddAccountDialog(name, pkg)
-                                }
+                                onShowMessage = viewModel::emitMessage,
+                                onBack = { navController.popBackStack() }
                             )
                         }
 
@@ -413,15 +341,6 @@ fun MultiBusinessClonerApp(
                                 onBack = { navController.popBackStack() },
                                 onOpenSecureFolder = viewModel::openSamsungSecureFolder,
                                 onOpenSecuritySettings = viewModel::openSecuritySettings
-                            )
-                        }
-
-                        composable(AppRoute.PROFILE_STATUS) {
-                            ProfileStatusScreen(
-                                uiState = uiState,
-                                onBack = { navController.popBackStack() },
-                                onRefresh = viewModel::refreshSystemInfo,
-                                onOpenAccountsSettings = viewModel::openWorkProfileSettings
                             )
                         }
 
@@ -443,61 +362,18 @@ fun MultiBusinessClonerApp(
                                 onOpenSystemNotificationSettings = viewModel::openNotificationSettings
                             )
                         }
-
-                        composable(AppRoute.STORAGE_INFO) {
-                            StorageInfoScreen(
-                                uiState = uiState,
-                                onBack = { navController.popBackStack() },
-                                onRefresh = viewModel::refreshStorage,
-                                onClearCache = viewModel::clearLocalCache
-                            )
-                        }
-
-                        composable(AppRoute.PRIVACY_SECURITY) {
-                            PrivacySecurityScreen(
-                                uiState = uiState,
-                                onBack = { navController.popBackStack() },
-                                onToggleHideLabels = viewModel::setHideSensitiveLabels,
-                                onToggleShowSystemApps = viewModel::setShowSystemApps,
-                                onToggleLockReminder = viewModel::setLockScreenPrivacyReminder,
-                                onBuildExportSummary = viewModel::buildMetadataSummaryText,
-                                onClearAllAccounts = viewModel::clearAllAccounts,
-                                onClearAllNotifications = viewModel::clearAllNotifications,
-                                onShowMessage = viewModel::emitMessage
-                            )
-                        }
                     }
                 }
             }
         }
     }
 
-    selectedAppForSheet?.let { app ->
-        AppIsolationSheet(
-            app = app,
-            profileStatus = uiState.profileStatus,
-            samsungInfo = uiState.samsungInfo,
-            onDismiss = { selectedAppForSheet = null },
-            onOpenInWorkProfile = { viewModel.launchAppInWorkProfile(app.packageName) },
-            onStartWorkProfileSetup = { navController.navigate(AppRoute.PROFILES) },
-            onOpenSecureFolder = {
-                if (uiState.samsungInfo?.canOpenSecureFolderLauncher == true) {
-                    viewModel.openSamsungSecureFolder()
-                } else {
-                    navController.navigate(AppRoute.SAMSUNG_GUIDE)
-                }
-            },
-            onTrackAccount = { viewModel.openAddAccountDialog(app.appName, app.packageName) },
-            onOpenPersonal = { viewModel.launchInstalledApp(app.packageName, app.appName) }
-        )
-    }
-
     if (showAccountDialog) {
-        AccountEditorDialog(
-            existing = editingAccount,
-            prefill = prefillPackage,
+        AddCloneSlotDialog(
+            installedApps = uiState.installedApps,
+            existingSlot = editingAccount,
             onDismiss = viewModel::dismissAccountDialog,
-            onSave = viewModel::saveAccount
+            onSave = viewModel::saveSlot
         )
     }
 }

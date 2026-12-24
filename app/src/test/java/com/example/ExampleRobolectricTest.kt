@@ -135,4 +135,51 @@ class ExampleRobolectricTest {
             .isNotificationAccessEnabled(context)
         assertFalse(enabled)
     }
+
+    @Test
+    fun slotFolderManager_createsMetadataAndDeletesCleanly() {
+        val manager = com.example.data.storage.SlotFolderManager(context)
+        val account = BusinessAccountEntity(
+            id = 42L,
+            label = "WA2",
+            appName = "WhatsApp Business",
+            packageName = "com.whatsapp.w4b",
+            isolationMethod = "WORK_PROFILE",
+            status = "ACTIVE",
+            badgeIcon = "STORE",
+            badgeColor = "EMERALD"
+        )
+        val folderPath = manager.ensureSlotFolder(account)
+        val folder = java.io.File(folderPath)
+        val metaFile = java.io.File(folder, "slot_meta.json")
+        assertTrue(folder.exists())
+        assertTrue(metaFile.exists())
+        val content = metaFile.readText()
+        assertTrue(content.contains("\"label\": \"WA2\""))
+        assertTrue(content.contains("\"badgeIcon\": \"STORE\""))
+
+        manager.deleteSlotFolder(folderPath)
+        assertFalse(folder.exists())
+    }
+
+    @Test
+    fun roomRepository_persistsBadgeAndFolderFields() = runTest {
+        val id = repository.addAccount(
+            BusinessAccountEntity(
+                label = "Shop1",
+                appName = "WhatsApp Business",
+                packageName = "com.whatsapp.w4b",
+                isolationMethod = "SAMSUNG_SECURE_FOLDER",
+                status = "ACTIVE",
+                badgeIcon = "CROWN",
+                badgeColor = "VIOLET",
+                slotFolderPath = "/data/user/0/app/files/slots/slot_1_shop1"
+            )
+        )
+        val saved = repository.allAccounts.first().first { it.id == id }
+        assertEquals("Shop1", saved.label)
+        assertEquals("CROWN", saved.badgeIcon)
+        assertEquals("VIOLET", saved.badgeColor)
+        assertEquals("/data/user/0/app/files/slots/slot_1_shop1", saved.slotFolderPath)
+    }
 }

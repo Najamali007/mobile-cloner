@@ -86,7 +86,8 @@ fun WorkProfileScreen(
     onLaunchInWorkProfile: (String) -> Unit,
     onRemoveManagedProfile: () -> Unit,
     onOpenAccountsSettings: () -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    onBack: (() -> Unit)? = null
 ) {
     var showConsentDialog by remember { mutableStateOf(false) }
     var showRemoveDialog by remember { mutableStateOf(false) }
@@ -108,6 +109,7 @@ fun WorkProfileScreen(
         NavyHeader(
             title = "Profiles & Work Profile",
             subtitle = "Android Enterprise DPC & Samsung Knox",
+            onBack = onBack,
             actions = {
                 IconButton(
                     onClick = onRefreshStatus,
@@ -253,13 +255,16 @@ fun WorkProfileScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OutlinedButton(
-                            onClick = onOpenProfileStatus,
+                            onClick = {
+                                onRefreshStatus()
+                                onShowMessage("Profile status refreshed.")
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
                                 .testTag("open_profile_status_button")
                         ) {
-                            Text("View Status")
+                            Text("Refresh Status")
                         }
                         OutlinedButton(
                             onClick = onOpenAccountsSettings,
